@@ -279,6 +279,9 @@
   <entry key="GroupByAuthor" type="Bool" >
    <default>true</default>
   </entry>
+  <entry key="CardsView" type="Bool" >
+    <default>false</default>
+   </entry>
   <entry key="GroupByPage" type="Bool" >
    <default>true</default>
   </entry>

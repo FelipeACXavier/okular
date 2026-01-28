@@ -22,7 +22,7 @@ class AnnotationModel : public QAbstractItemModel
     Q_OBJECT
 
 public:
-    enum { AuthorRole = Qt::UserRole + 1000, PageRole };
+    enum { AuthorRole = Qt::UserRole + 1000, PageRole, ContentsRole };
 
     explicit AnnotationModel(Okular::Document *document, QObject *parent = nullptr);
     ~AnnotationModel() override;

@@ -27,6 +27,7 @@ class PageFilterProxyModel;
 class PageGroupProxyModel;
 class KTreeViewSearchLine;
 class TreeView;
+class QStyledItemDelegate;
 
 /**
  * @short ...
@@ -47,6 +48,7 @@ public Q_SLOTS:
     void slotPageEnabled(bool);
     void slotAuthorEnabled(bool);
     void slotCurrentPageOnly(bool);
+    void slotShowComments(bool);
     void slotExpandAll();
     void slotCollapseAll();
 
@@ -70,6 +72,9 @@ private:
     AuthorGroupProxyModel *m_authorProxy;
     PageFilterProxyModel *m_filterProxy;
     PageGroupProxyModel *m_groupProxy;
+
+    QStyledItemDelegate *m_defaultDelegate = nullptr;
+    QStyledItemDelegate *m_cardDelegate = nullptr;
 };
 
 #endif

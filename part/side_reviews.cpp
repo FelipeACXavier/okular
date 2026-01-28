@@ -13,6 +13,7 @@
 #include <QPainter>
 #include <QSizePolicy>
 #include <QStringList>
+#include <QStyledItemDelegate>
 #include <QTextDocument>
 #include <QToolBar>
 #include <QTreeView>
@@ -33,6 +34,124 @@
 #include "core/page.h"
 #include "ktreeviewsearchline.h"
 #include "settings.h"
+
+class AnnotationCardDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *p, const QStyleOptionViewItem &opt, const QModelIndex &idx) const override
+    {
+        QStyleOptionViewItem o(opt);
+        initStyleOption(&o, idx);
+
+        const QString title = idx.data(Qt::DisplayRole).toString();
+        const QString author = idx.data(AnnotationModel::AuthorRole).toString();
+        const QString contents = idx.data(AnnotationModel::ContentsRole).toString();
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+
+        QRect r = o.rect.adjusted(PADDING, PADDING, -PADDING, -PADDING);
+
+        // Background card
+        QBrush bg = (o.state & QStyle::State_Selected) ? o.palette.highlight() : o.palette.base();
+        p->setBrush(bg);
+        p->setPen(o.palette.mid().color());
+        p->drawRoundedRect(r, PADDING, PADDING);
+
+        // Text area inside card
+        QRect tr = r.adjusted(PADDING, PADDING, -PADDING, -PADDING);
+
+        QFont fTitle = titleFont(o.font);
+        QFont fMeta = nameFont(o.font);
+
+        // Draw title
+        p->setFont(fTitle);
+        p->setPen((o.state & QStyle::State_Selected) ? o.palette.highlightedText().color() : o.palette.text().color());
+
+        const int lineH = QFontMetrics(fTitle).height();
+        QRect titleRect = tr;
+        titleRect.setHeight(lineH);
+        p->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(fTitle).elidedText(title, Qt::ElideRight, titleRect.width()));
+
+        // Draw author (optional)
+        int y = titleRect.bottom() + LINE_HEIGHT;
+        if (!author.trimmed().isEmpty()) {
+            p->setFont(fMeta);
+            QRect aRect(tr.left(), y, tr.width(), QFontMetrics(fMeta).height());
+            p->drawText(aRect, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(fMeta).elidedText(author, Qt::ElideRight, aRect.width()));
+            y = aRect.bottom() + LINE_HEIGHT;
+        }
+
+        // If there are contents, add them the card, otherwise just use the
+        if (!contents.trimmed().isEmpty()) {
+            p->setFont(o.font);
+            QRect cRect(tr.left(), y, tr.width(), tr.bottom() - y);
+            p->drawText(cRect, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, contents);
+        }
+
+        p->restore();
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &opt, const QModelIndex &idx) const override
+    {
+        QStyleOptionViewItem o(opt);
+        initStyleOption(&o, idx);
+
+        const QString title = idx.data(Qt::DisplayRole).toString();
+        const QString author = idx.data(AnnotationModel::AuthorRole).toString();
+        const QString contents = idx.data(AnnotationModel::ContentsRole).toString();
+
+        int w = o.rect.width();
+        if (w <= 0)
+            w = DEFAULT_WIDTH; // fallback for pre-layout calls
+
+        const int textW = w - 2 * PADDING - 2 * INNER_PADDING;
+
+        QFont fTitle = titleFont(o.font);
+        QFont fMeta = nameFont(o.font);
+
+        int h = 2 * PADDING + 2 * INNER_PADDING;
+
+        h += QFontMetrics(fTitle).height(); // title
+
+        if (!author.trimmed().isEmpty()) {
+            h += LINE_HEIGHT;
+            h += QFontMetrics(fMeta).height();
+        }
+
+        if (!contents.trimmed().isEmpty()) {
+            h += LINE_HEIGHT;
+            QRect br = QFontMetrics(o.font).boundingRect(0, 0, textW, 100000, Qt::TextWordWrap, contents);
+            h += br.height();
+        }
+
+        h += INNER_PADDING;
+        return QSize(w, h);
+    }
+
+private:
+    const int PADDING = 2;
+    const int INNER_PADDING = 2;
+    const int LINE_HEIGHT = 4;
+    const int DEFAULT_WIDTH = 300;
+
+    inline QFont titleFont(const QFont &inFont) const
+    {
+        QFont font = inFont;
+        font.setBold(true);
+        return font;
+    }
+
+    inline QFont nameFont(const QFont &inFont) const
+    {
+        QFont font = inFont;
+        font.setPointSizeF(std::max(7.0, inFont.pointSizeF() - 1.0));
+        font.setItalic(true);
+        return font;
+    }
+};
 
 class TreeView : public QTreeView
 {
@@ -119,6 +238,8 @@ Reviews::Reviews(QWidget *parent, Okular::Document *document)
     m_authorProxy->setSourceModel(m_groupProxy);
 
     m_view->setModel(m_authorProxy);
+    m_defaultDelegate = qobject_cast<QStyledItemDelegate *>(m_view->itemDelegate());
+    m_cardDelegate = new AnnotationCardDelegate(m_view);
 
     m_searchLine = new KTreeViewSearchLine(this, m_view);
     m_searchLine->setPlaceholderText(i18n("Search..."));
@@ -143,6 +264,11 @@ Reviews::Reviews(QWidget *parent, Okular::Document *document)
     groupByAuthorAction->setCheckable(true);
     connect(groupByAuthorAction, &QAction::toggled, this, &Reviews::slotAuthorEnabled);
     groupByAuthorAction->setChecked(Okular::Settings::groupByAuthor());
+    // - add Comment button
+    QAction *showCommentAction = toolBar->addAction(QIcon::fromTheme(QStringLiteral("xapp-annotations-text-symbolic")), i18n("Show cards view"));
+    showCommentAction->setCheckable(true);
+    connect(showCommentAction, &QAction::toggled, this, &Reviews::slotShowComments);
+    showCommentAction->setChecked(Okular::Settings::cardsView());
 
     // - add separator
     toolBar->addSeparator();
@@ -190,6 +316,18 @@ void Reviews::reparseConfig()
 }
 
 // BEGIN GUI Slots -> requestListViewUpdate
+void Reviews::slotShowComments(bool on)
+{
+    // store toggle state in Settings and update the listview
+    Okular::Settings::setCardsView(on);
+    if (on)
+        m_view->setItemDelegate(m_cardDelegate);
+    else
+        m_view->setItemDelegate(m_defaultDelegate);
+
+    m_view->expandAll();
+}
+
 void Reviews::slotPageEnabled(bool on)
 {
     // store toggle state in Settings and update the listview

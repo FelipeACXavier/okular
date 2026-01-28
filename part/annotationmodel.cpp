@@ -346,6 +346,9 @@ QVariant AnnotationModel::data(const QModelIndex &index, int role) const
     case PageRole:
         return item->page;
         break;
+    case ContentsRole:
+        return item->annotation ? item->annotation->contents() : QString();
+        break;
     }
     return QVariant();
 }
